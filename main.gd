@@ -146,7 +146,8 @@ const WALK_BLOCKS := [
 	Rect2(-1.4, 0.5, 0.9, 0.9),
 	Rect2(0.7, 0.5, 0.7, 0.9),
 ]
-const MENU_DIST := 0.7
+const MENU_DIST := 0.5
+const MENU_SCALE := 0.8
 const DWELL := 1.6
 const MENU_BTN := Vector3(0.0, 1.03, -0.86)
 const WINDOW_PT := Vector3(0.0, 1.45, -1.28)
@@ -1473,8 +1474,8 @@ func _smooth_aim(i: int, raw: Vector2) -> void:
 
 
 func _aim_dir(a: Vector2) -> Vector3:
-	var yaw := deg_to_rad((a.x - 0.5) * (95.0 if menu_open else 110.0))
-	var pitch := deg_to_rad((-4.0 if menu_open else -38.0) + (0.5 - a.y) * (60.0 if menu_open else 80.0))
+	var yaw := deg_to_rad((a.x - 0.5) * (70.0 if menu_open else 130.0))
+	var pitch := deg_to_rad((-14.0 if menu_open else -38.0) + (0.5 - a.y) * (34.0 if menu_open else 90.0))
 	var dl := Vector3(sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
 	return (head.global_transform.basis * dl).normalized()
 
@@ -1533,14 +1534,29 @@ func _pick(i: int, eye: Vector3, dir: Vector3) -> Dictionary:
 	else:
 		cands.append(["plate", 0, _plate_pt(), 0.2])
 		cands.append(["trash", 0, TRASH, 0.14])
+	var rh := _best_of(cands, eye, dir, 1.0, false)
+	if ctrl_mode == 1:
+		return rh[1]
+	# подсказка взглядом: если рука целится неточно, берём то, на что смотришь (предмет «прилетает» в руку)
+	var rg := _best_of(cands, eye, -head.global_transform.basis.z, 1.7, true)
+	if not (rh[1] as Dictionary).is_empty() and float(rh[0]) < 0.6:
+		return rh[1]
+	if not (rg[1] as Dictionary).is_empty():
+		return rg[1]
+	return rh[1]
+
+
+func _best_of(cands: Array, eye: Vector3, dir: Vector3, rs: float, assist: bool) -> Array:
 	var best := {}
 	var bs := 1.0
 	for c in cands:
-		var sc: float = _ray_d(eye, dir, c[2]) / float(c[3])
+		if assist and (c[0] == "window" or c[0] == "menu"):
+			continue
+		var sc: float = _ray_d(eye, dir, c[2]) / (float(c[3]) * rs)
 		if sc < bs:
 			bs = sc
 			best = {"kind": c[0], "i": c[1], "pos": c[2]}
-	return best
+	return [bs, best]
 
 
 func _ring() -> void:
@@ -1894,7 +1910,7 @@ func _hint() -> String:
 	if held[0] != null or held[1] != null:
 		return "Неси к тарелке и разожми кулак"
 	if stack.size() == 0:
-		return "ТРЕНИНГ: наведи точку на булку и сожми кулак"
+		return "ТРЕНИНГ: посмотри на булку и сожми кулак"
 	if stack != order:
 		return "Собери бургер как на картинке"
 	return "Готово! Кулак на звонок или протяни бургер в окно"
@@ -2089,7 +2105,7 @@ func _menu_show(page: String) -> void:
 	var th := atan2(-f.x, -f.z)
 	var pos := head.global_position + f * MENU_DIST
 	pos.y = head.global_position.y + 0.03
-	menu_root.global_transform = Transform3D(Basis(Vector3.UP, th), pos)
+	menu_root.global_transform = Transform3D(Basis(Vector3.UP, th).scaled(Vector3.ONE * MENU_SCALE), pos)
 	menu_root.visible = true
 	for n in stack_nodes:
 		(n as Node3D).visible = false
@@ -2173,7 +2189,7 @@ func _menu_build(page: String) -> void:
 			_menu_button(_ctrl_label(), "ctrl", -0.33, false, 0.6, 32)
 		"help":
 			_ui_label(menu_dyn, "КАК ИГРАТЬ", Vector3(0, 0.315, 0.01), 70, gold, true)
-			var body := "Наведи точку на продукт и сожми кулак — взять.\nНад тарелкой разожми кулак — положить.\nСобери бургер как на доске заказа.\nГотов: кулак на звонок или протяни в окно.\nЗнак ОК (кольцо из пальцев) — идти вперёд,\nобеими руками — назад.\nРежим ТОЧКА: смотри на продукт около секунды —\nвзять, на тарелку — положить, на звонок — отдать.\n3 ошибки — игра окончена."
+			var body := "Посмотри на продукт (или наведи точку) и сожми кулак — он прилетит в руку.\nНад тарелкой разожми кулак — положить.\nСобери бургер как на доске заказа.\nГотов: кулак на звонок или протяни в окно.\nЗнак ОК (кольцо из пальцев) — идти вперёд,\nобеими руками — назад.\nРежим ТОЧКА: смотри на продукт около секунды —\nвзять, на тарелку — положить, на звонок — отдать.\n3 ошибки — игра окончена."
 			_ui_label(menu_dyn, body, Vector3(0, 0.1, 0.01), 26, Color("efe9df"), false, true)
 			_menu_button("НАЗАД", "back", -0.27, true, 0.46)
 		"over":
@@ -2249,6 +2265,8 @@ func _menu_click(i: int) -> void:
 	if menu_t < 0.35:
 		return
 	var k := menu_hover[i]
+	if k < 0:
+		k = menu_hover[2]
 	if k >= 0 and k < menu_btns.size():
 		_menu_act(menu_btns[k]["act"])
 
